@@ -16,6 +16,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class NppesClientIntegrationTest {
 
     @Test
+    void findsIndividualByNpi() {
+        NppesResponse.Provider provider = new NppesClient(RestClient.builder())
+                .findByNpi("1952557316")
+                .orElseThrow(() -> new AssertionError("Expected an individual provider"));
+
+        assertEquals("1952557316", provider.number());
+        assertEquals("NPI-1", provider.enumerationType());
+        List<NppesResponse.Address> primary = provider.addresses() == null ? List.of() : provider.addresses().stream()
+                .filter(Objects::nonNull)
+                .filter(address -> "LOCATION".equalsIgnoreCase(address.addressPurpose()))
+                .toList();
+        List<NppesResponse.Address> secondary = provider.practiceLocations() == null
+                ? List.of() : provider.practiceLocations();
+        System.out.println("Primary practice locations: " + primary);
+        System.out.println("Secondary practice locations: " + secondary);
+    }
+
+    @Test
     void searchesLiveNppes() {
         NppesResponse response = new NppesClient(RestClient.builder())
                 .search("Cardiovascular Disease", "Schaumburg", "IL");

@@ -2,6 +2,7 @@ package io.github.youssefegh.careflow;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 
@@ -12,6 +13,40 @@ class ProviderServiceTest {
 
     private final NppesClient client = mock(NppesClient.class);
     private final ProviderService service = new ProviderService(client);
+
+    // A lookup returns every distinct practice location and specialty, but no mailing address.
+    @Test
+    void findsProviderWithPrimaryAndSecondaryLocations() {
+        var primary = address("LOCATION", "Oak Park", "IL", "Suite 1", "123");
+        var secondary = address(null, "Schaumburg", "IL", "Suite 2", "456");
+        var mailing = address("MAILING", "Chicago", "IL", null, "789");
+        var specialties = List.of(new NppesResponse.Taxonomy("A", "Cardiology", true),
+                new NppesResponse.Taxonomy("B", "Internal Medicine", false));
+        var source = provider("1952557316", new NppesResponse.Basic("Mark", "Balek", "MD", "A"),
+                List.of(primary, mailing), List.of(secondary), specialties);
+        when(client.findByNpi("1952557316")).thenReturn(Optional.of(source));
+
+        var result = service.findByNpi("1952557316").orElseThrow();
+        assertEquals("1952557316", result.npi());
+        assertEquals(List.of(primary, secondary), result.practiceAddresses());
+        assertEquals(specialties, result.specialties());
+        assertEquals(List.of(primary, mailing), source.addresses());
+    }
+
+    // Missing data and upstream failures remain distinguishable from a missing provider.
+    @Test
+    void lookupHandlesMissingDataAndPropagatesFailures() {
+        when(client.findByNpi("1952557316")).thenReturn(Optional.of(provider("1952557316", null, null, null, null)))
+                .thenReturn(Optional.empty());
+        var result = service.findByNpi("1952557316").orElseThrow();
+        assertNull(result.firstName());
+        assertTrue(result.practiceAddresses().isEmpty());
+        assertTrue(result.specialties().isEmpty());
+        assertTrue(service.findByNpi("1952557316").isEmpty());
+        var failure = new IllegalStateException("upstream failure");
+        when(client.findByNpi("1952557316")).thenThrow(failure);
+        assertSame(failure, assertThrows(IllegalStateException.class, () -> service.findByNpi("1952557316")));
+    }
 
     @Test
     void filtersMailingAndNonmatchingLocationsAndAcceptsSecondaryLocations() {

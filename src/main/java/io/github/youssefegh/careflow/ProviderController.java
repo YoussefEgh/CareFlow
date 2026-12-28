@@ -7,6 +7,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -19,6 +20,21 @@ public class ProviderController {
 
     public ProviderController(ProviderService providerService) {
         this.providerService = providerService;
+    }
+
+    // Validate the NPI before contacting NPPES and map absence separately from upstream failure.
+    @GetMapping(value = "/{npi}", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<ProviderSearchResult> findByNpi(@PathVariable("npi") String npi) {
+        if (!npi.matches("[0-9]{10}")) {
+            return ResponseEntity.badRequest().build();
+        }
+        try {
+            return providerService.findByNpi(npi).map(ResponseEntity::ok)
+                    .orElseGet(() -> ResponseEntity.notFound().build());
+        }
+        catch (IllegalStateException ex) {
+            return ResponseEntity.status(HttpStatus.BAD_GATEWAY).build();
+        }
     }
 
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)

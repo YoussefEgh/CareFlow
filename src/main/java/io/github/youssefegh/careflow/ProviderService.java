@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 import org.springframework.stereotype.Service;
@@ -30,21 +31,10 @@ public class ProviderService {
             if (provider == null) {
                 continue;
             }
-            List<NppesResponse.Address> addresses = distinctAddresses(Stream.concat(
-                    orEmpty(provider.addresses()).stream()
-                            .filter(Objects::nonNull)
-                            .filter(address -> "LOCATION".equalsIgnoreCase(address.addressPurpose())),
-                    orEmpty(provider.practiceLocations()).stream()
-                            .filter(Objects::nonNull)
-                            .filter(address -> address.addressPurpose() == null
-                                    || "LOCATION".equalsIgnoreCase(address.addressPurpose())))
+            List<NppesResponse.Address> addresses = distinctAddresses(practiceLocations(provider)
                     .filter(address -> sameText(address.city(), city) && sameText(address.state(), state))
                     .toList());
-            NppesResponse.Basic basic = provider.basic();
-            ProviderSearchResult result = new ProviderSearchResult(provider.number(),
-                    basic == null ? null : basic.firstName(), basic == null ? null : basic.lastName(),
-                    basic == null ? null : basic.credential(), distinctSpecialties(orEmpty(provider.taxonomies())),
-                    addresses);
+            ProviderSearchResult result = toResult(provider, addresses);
 
             // Merge repeated NPIs while keeping records without an NPI separate.
             String npi = StringUtils.hasText(provider.number()) ? provider.number().trim() : null;
@@ -60,6 +50,31 @@ public class ProviderService {
             }
         }
         return results.stream().filter(result -> !result.practiceAddresses().isEmpty()).toList();
+    }
+
+    // An NPI lookup retains every practice location, including outside the search area.
+    public Optional<ProviderSearchResult> findByNpi(String npi) {
+        return client.findByNpi(npi).map(provider ->
+                toResult(provider, distinctAddresses(practiceLocations(provider).toList())));
+    }
+
+    // Reuse location selection for search and lookup while excluding mailing addresses.
+    private static Stream<NppesResponse.Address> practiceLocations(NppesResponse.Provider provider) {
+        return Stream.concat(orEmpty(provider.addresses()).stream()
+                        .filter(Objects::nonNull)
+                        .filter(address -> "LOCATION".equalsIgnoreCase(address.addressPurpose())),
+                orEmpty(provider.practiceLocations()).stream()
+                        .filter(Objects::nonNull)
+                        .filter(address -> address.addressPurpose() == null
+                                || "LOCATION".equalsIgnoreCase(address.addressPurpose())));
+    }
+
+    // Map the existing response shape consistently, tolerating missing profile data.
+    private static ProviderSearchResult toResult(NppesResponse.Provider provider, List<NppesResponse.Address> addresses) {
+        NppesResponse.Basic basic = provider.basic();
+        return new ProviderSearchResult(provider.number(), basic == null ? null : basic.firstName(),
+                basic == null ? null : basic.lastName(), basic == null ? null : basic.credential(),
+                distinctSpecialties(orEmpty(provider.taxonomies())), addresses);
     }
 
     private static ProviderSearchResult merge(ProviderSearchResult first, ProviderSearchResult next) {

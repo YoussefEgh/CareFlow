@@ -1,6 +1,9 @@
 package io.github.youssefegh.careflow;
 
 import java.time.Duration;
+import java.net.URI;
+import java.util.Optional;
+import java.util.function.Function;
 
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -8,6 +11,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.util.UriBuilder;
 
 @Component
 public class NppesClient {
@@ -29,24 +33,46 @@ public class NppesClient {
             throw new IllegalArgumentException("Specialty, city and state are required");
         }
 
-        // URI variables are encoded by RestClient before the request is sent.
+        return request(uri -> uri.queryParam("enumeration_type", "NPI-1")
+                .queryParam("taxonomy_description", "{specialty}")
+                .queryParam("address_purpose", "LOCATION")
+                .queryParam("city", "{city}")
+                .queryParam("state", "{state}")
+                .queryParam("limit", 200)
+                .build(specialty, city, state));
+    }
+
+    public Optional<NppesResponse.Provider> findByNpi(String npi) {
+        if (npi == null || !npi.matches("[0-9]{10}")) {
+            throw new IllegalArgumentException("NPI must contain exactly 10 digits");
+        }
+
+        NppesResponse response = request(uri -> uri.queryParam("enumeration_type", "NPI-1")
+                .queryParam("number", "{npi}").build(npi));
+        if (response.resultCount() == 0) {
+            return Optional.empty();
+        }
+        NppesResponse.Provider provider = response.results().get(0);
+        if (response.resultCount() != 1 || provider == null || !npi.equals(provider.number())
+                || !"NPI-1".equals(provider.enumerationType())) {
+            throw new IllegalStateException("NPPES returned an invalid or error response");
+        }
+        return Optional.of(provider);
+    }
+
+    // Share API versioning, response validation and external failure handling.
+    private NppesResponse request(Function<UriBuilder, URI> buildUri) {
         try {
             NppesResponse response = restClient.get()
-                    .uri(uri -> uri.queryParam("version", "2.1")
-                            .queryParam("enumeration_type", "NPI-1")
-                            .queryParam("taxonomy_description", "{specialty}")
-                            .queryParam("address_purpose", "LOCATION")
-                            .queryParam("city", "{city}")
-                            .queryParam("state", "{state}")
-                            .queryParam("limit", 200)
-                            .build(specialty, city, state))
+                    .uri(uri -> buildUri.apply(uri.queryParam("version", "2.1")))
                     .accept(MediaType.APPLICATION_JSON)
                     .retrieve()
                     .body(NppesResponse.class);
 
             // NPPES can return an error document with a successful HTTP status.
             if (response == null || response.resultCount() == null || response.resultCount() < 0
-                    || (response.resultCount() > 0 && response.results() == null)) {
+                    || (response.results() == null && response.resultCount() > 0)
+                    || (response.results() != null && response.results().size() != response.resultCount())) {
                 throw new IllegalStateException("NPPES returned an invalid or error response");
             }
             return response;
