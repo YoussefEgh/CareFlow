@@ -1,0 +1,36 @@
+{
+  "documents": [
+    {
+      "_id": "simulated:claims:1952557316",
+      "npi": "1952557316",
+      "simulated": true,
+      "billingName": "EXAMPLE, JORDAN",
+      "specialty": "Cardiology",
+      "serviceLocation": {
+        "address": "250 Sample Ave Suite 3",
+        "city": "Schaumburg",
+        "state": "IL",
+        "phone": "847-555-0101"
+      },
+      "serviceYear": "2023",
+      "serviceCategory": "Office visits",
+      "serviceCount": 120
+    },
+    {
+      "_id": "simulated:claims:1234567893",
+      "npi": "1234567893",
+      "simulated": true,
+      "billingName": "FICTION, MORGAN",
+      "specialty": "Family Medicine",
+      "serviceLocation": {
+        "address": "400 Fiction St",
+        "city": "Chicago",
+        "state": "IL",
+        "phone": "312-555-0102"
+      },
+      "serviceYear": "2022",
+      "serviceCategory": "Office visits",
+      "serviceCount": 45
+    }
+  ]
+}

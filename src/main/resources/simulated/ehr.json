@@ -1,0 +1,47 @@
+{
+  "documents": [
+    {
+      "_id": "simulated:ehr:1952557316",
+      "npi": "1952557316",
+      "simulated": true,
+      "providerName": "Jordan Example, MD",
+      "specialties": [
+        "Cardiology",
+        "Internal Medicine"
+      ],
+      "practices": [
+        {
+          "address": "100 Example Blvd Ste 200",
+          "city": "Schaumburg",
+          "state": "IL",
+          "phone": "847-555-0100"
+        },
+        {
+          "address": "250 Sample Ave Suite 3",
+          "city": "Schaumburg",
+          "state": "IL",
+          "phone": "847-555-0101"
+        }
+      ],
+      "ehrSystem": "Simulated EHR"
+    },
+    {
+      "_id": "simulated:ehr:1234567893",
+      "npi": "1234567893",
+      "simulated": true,
+      "providerName": "Morgan Fiction, DO",
+      "specialties": [
+        "Family Medicine"
+      ],
+      "practices": [
+        {
+          "address": "400 Fiction St",
+          "city": "Chicago",
+          "state": "IL",
+          "phone": "312-555-0102"
+        }
+      ],
+      "ehrSystem": "Simulated EHR"
+    }
+  ]
+}

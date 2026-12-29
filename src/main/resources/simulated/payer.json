@@ -1,0 +1,39 @@
+{
+  "documents": [
+    {
+      "_id": "simulated:payer:1952557316",
+      "npi": "1952557316",
+      "simulated": true,
+      "providerName": "J Example MD",
+      "specialty": "Cardiovascular Disease",
+      "directoryLocation": {
+        "address": "100 EXAMPLE BOULEVARD #200",
+        "city": "SCHAUMBURG",
+        "state": "IL",
+        "phone": "8475550100"
+      },
+      "payer": "Simulated Health Plan",
+      "participatingPlans": [
+        "Simulated PPO",
+        "Simulated HMO"
+      ]
+    },
+    {
+      "_id": "simulated:payer:1234567893",
+      "npi": "1234567893",
+      "simulated": true,
+      "providerName": "Morgan Fiction DO",
+      "specialty": "Family Medicine",
+      "directoryLocation": {
+        "address": "400 Fiction St",
+        "city": "Chicago",
+        "state": "IL",
+        "phone": "312-555-0102"
+      },
+      "payer": "Simulated Health Plan",
+      "participatingPlans": [
+        "Simulated PPO"
+      ]
+    }
+  ]
+}
