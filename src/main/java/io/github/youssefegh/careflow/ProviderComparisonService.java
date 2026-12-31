@@ -31,7 +31,13 @@ public class ProviderComparisonService {
     }
 
     // Preserve each observation and its provenance independently of its comparison result.
-    public record Evidence(String source, boolean simulated, String sourceDate, String original, String normalized) {}
+    public record Evidence(String source, boolean simulated, String sourceDate, String original, String normalized,
+            String taxonomyCode, String canonicalCode) {
+        // Non-specialty evidence has no taxonomy identifiers.
+        Evidence(String source, boolean simulated, String sourceDate, String original, String normalized) {
+            this(source, simulated, sourceDate, original, normalized, null, null);
+        }
+    }
     // Describe the relationship between observations without assigning fault.
     public enum Classification { EXACT, FORMAT_EQUIVALENT, ADDITIONAL, MISSING, CONFLICTING, AMBIGUOUS }
     // Link each field assessment to its supporting values.
@@ -50,7 +56,13 @@ public class ProviderComparisonService {
             NppesResponse.Provider nppes, List<MedicareProviderRow> medicare,
             SimulatedSourcesService.Sources simulatedSources) {}
     // Adapt each source to the fields shared by the comparison rules.
-    private record Source(String name, boolean simulated, Map<String, List<String>> fields, List<Location> locations) {}
+    record Source(String name, boolean simulated, Map<String, List<String>> fields, List<Location> locations,
+            List<NppesResponse.Taxonomy> taxonomies) {
+        // Directory sources supply specialty labels without registry codes.
+        Source(String name, boolean simulated, Map<String, List<String>> fields, List<Location> locations) {
+            this(name, simulated, fields, locations, List.of());
+        }
+    }
 
     // Retrieve one NPI and report unavailable sources separately from absent records.
     public Result compare(String npi) {
@@ -112,7 +124,7 @@ public class ProviderComparisonService {
     }
 
     // Gather source-specific fields while preserving multiple specialties and locations.
-    private static Source nppesSource(NppesResponse.Provider p) {
+    static Source nppesSource(NppesResponse.Provider p) {
         Map<String, List<String>> fields = fields();
         List<Location> locations = new ArrayList<>();
         // Retain only available identity, specialty and practice-location information.
@@ -121,11 +133,6 @@ public class ProviderComparisonService {
             if (p.basic() != null) {
                 add(fields, "name", join(p.basic().firstName(), p.basic().lastName()));
                 add(fields, "credential", p.basic().credential());
-            }
-            // Preserve every reported specialty.
-            for (var t : safe(p.taxonomies())) {
-                // Ignore empty taxonomy entries.
-                if (t != null) add(fields, "specialty", t.description());
             }
             // Exclude mailing addresses from practice-location comparisons.
             for (var a : safe(p.addresses())) {
@@ -139,11 +146,12 @@ public class ProviderComparisonService {
                     locations.add(nppesLocation(a));
             }
         }
-        return new Source("NPPES", false, fields, locations);
+        // Keep codes attached even when multiple taxonomies share a description.
+        return new Source("NPPES", false, fields, locations, p == null ? List.of() : safe(p.taxonomies()));
     }
 
     // Retain each Medicare enrollment and hide suppressed second address lines from matching.
-    private static Source medicareSource(List<MedicareProviderRow> rows) {
+    static Source medicareSource(List<MedicareProviderRow> rows) {
         Map<String, List<String>> fields = fields();
         List<Location> locations = new ArrayList<>();
         // Preserve each enrollment's identity and address evidence.
@@ -203,9 +211,11 @@ public class ProviderComparisonService {
             for (int j = i + 1; j < sources.size(); j++) {
                 Source a = sources.get(i), b = sources.get(j);
                 // Apply the same rules to each shared provider field.
-                for (String field : List.of("name", "credential", "specialty")) {
+                for (String field : List.of("name", "credential")) {
                     compareValues(field, a, b, findings);
                 }
+                // Compare complete specialty sets within this evidence group.
+                findings.addAll(SpecialtyNormalizer.compare(a, b));
                 compareLocations(a.locations(), b.locations(), locations);
             }
         }
@@ -234,14 +244,13 @@ public class ProviderComparisonService {
             }
             // Avoid declaring uncertain identities or extra specialties incorrect.
             else {
-                Classification result = "specialty".equals(field) ? Classification.ADDITIONAL
-                        : left.size() > 1 || right.size() > 1 || initialName(field, value, right.getFirst())
+                Classification result = left.size() > 1 || right.size() > 1 || initialName(field, value, right.getFirst())
                         ? Classification.AMBIGUOUS : Classification.CONFLICTING;
                 output.add(finding(field, result, a, value, b, right.getFirst()));
             }
         }
         // Report extra set members without relabeling a single-valued conflict as additional.
-        if ("specialty".equals(field) || left.size() > 1 || right.size() > 1) {
+        if (left.size() > 1 || right.size() > 1) {
             // Check the second source for additional values.
             for (String value : right) {
                 // Exclude values already represented by a normalized match.
@@ -352,8 +361,6 @@ public class ProviderComparisonService {
             v = v.replaceAll("\\bSTREET\\b", "ST").replaceAll("\\bAVENUE\\b", "AVE")
                     .replaceAll("\\bBOULEVARD\\b", "BLVD").replaceAll("\\bSUITE\\b", "STE");
         }
-        // Recognize the explicitly supported equivalent specialty labels.
-        if ("specialty".equals(field) && v.equals("CARDIOVASCULAR DISEASE")) v = "CARDIOLOGY";
         return v;
     }
 
@@ -372,18 +379,18 @@ public class ProviderComparisonService {
         return new Finding(field, c, List.of(evidence(a, field, x), evidence(b, field, y)));
     }
     // Keep the address as reported alongside its conservative comparison form.
-    private static Evidence addressEvidence(Location l) {
+    static Evidence addressEvidence(Location l) {
         String value = address(l);
         // Apply directional rules only to the street component of the displayed evidence.
         String normalized = Objects.toString(street(l), "") + normalize("address", value.substring(value.indexOf('|')));
         return new Evidence(l.source(), l.simulated(), l.sourceDate(), value, normalized);
     }
     // Attach source identity to an original and normalized field value.
-    private static Evidence evidence(Source s, String field, String value) {
+    static Evidence evidence(Source s, String field, String value) {
         return new Evidence(s.name(), s.simulated(), null, value, normalize(field, value));
     }
     // Attach a practice location's source to its phone evidence.
-    private static Evidence locationEvidence(Location l, String field) {
+    static Evidence locationEvidence(Location l, String field) {
         return new Evidence(l.source(), l.simulated(), l.sourceDate(), l.phone(), normalize(field, l.phone()));
     }
     // Require enough address components for conservative matching.
