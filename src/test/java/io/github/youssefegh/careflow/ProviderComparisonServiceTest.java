@@ -150,16 +150,72 @@ class ProviderComparisonServiceTest {
         assertEquals(2, compareStreets("12 SOUTH MAIN ST", "12 S MAIN ST", "60601", "STE 3").size());
     }
 
+    // Compare suites across lines and keep the source spelling available for investigation.
+    @Test
+    void normalizesEquivalentSuiteDesignations() {
+        // The same suite can appear inline or on a separate address line.
+        for (String unit : List.of("SUITE 020A", "STE. 020A", "#020A", "# 020A")) {
+            var sites = compareUnits("12 MAIN STREET " + unit, null, "12 MAIN ST", "STE 020A", "60601", "60601");
+            assertEquals(1, sites.size());
+            var site = sites.getFirst();
+            assertEquals(ProviderComparisonService.Classification.FORMAT_EQUIVALENT, site.classification());
+            assertEquals(site.addresses().getFirst().normalized(), site.addresses().getLast().normalized());
+            assertEquals("12 MAIN STREET " + unit, site.evidence().getFirst().address1());
+            assertEquals(ProviderComparisonService.Classification.CONFLICTING, site.phone().classification());
+        }
+    }
+
+    // Pair inline suite aliases without relying on matching phones or postal codes.
+    @Test
+    void matchesInlineSuitesWithoutPostalData() {
+        var sites = compareUnits("42 Spring Blvd Ste 200", null, "42 SPRING BOULEVARD #200", null, null, null);
+        assertEquals(1, sites.size());
+        assertEquals(ProviderComparisonService.Classification.FORMAT_EQUIVALENT, sites.getFirst().classification());
+        assertEquals(ProviderComparisonService.Classification.CONFLICTING, sites.getFirst().phone().classification());
+    }
+
+    // Distinct unit types and identifiers cannot corroborate one another.
+    @Test
+    void keepsApartmentsBuildingsAndOtherSuitesSeparate() {
+        // Include a leading zero to guard against numeric coercion.
+        for (String unit : List.of("APT 2", "BUILDING 2", "STE 02", "#3", "APT #2")) {
+            var sites = compareStreets("12 MAIN ST", "12 MAIN ST", "60601", unit);
+            assertEquals(2, sites.size());
+            assertTrue(sites.stream().allMatch(site -> site.phone() == null
+                    && site.classification() == ProviderComparisonService.Classification.ADDITIONAL));
+        }
+    }
+
+    // Missing units and insufficient postal support leave both sides unresolved.
+    @Test
+    void requiresUnitAndPostalSupport() {
+        var missing = compareUnits("12 MAIN ST #2", null, "12 MAIN ST", null, "60601", "60601");
+        var postal = compareUnits("12 MAIN ST #2", null, "12 MAIN ST", "SUITE 2", "60601", "60602");
+        var directional = compareUnits("12 NORTH AVE #2", null, "12 N AVE", "STE 2", "60601", "60601");
+        // Uncertain pairs must never generate a phone comparison.
+        for (var sites : List.of(missing, postal, directional)) {
+            assertEquals(2, sites.size());
+            assertTrue(sites.stream().allMatch(site -> site.phone() == null
+                    && site.classification() == ProviderComparisonService.Classification.AMBIGUOUS));
+        }
+    }
+
     // Hold the city and state constant while varying the street and suite evidence.
     private List<ProviderComparisonService.LocationFinding> compareStreets(String first, String second,
             String zip, String suite) {
-        var location = new NppesResponse.Address("LOCATION", first, "STE 2", "CHICAGO", "IL", zip, "US", "3125550100");
+        return compareUnits(first, "STE 2", second, suite, zip, zip.replace("-", ""));
+    }
+
+    // Exercise the real comparison with separately controlled source address components.
+    private List<ProviderComparisonService.LocationFinding> compareUnits(String first, String firstUnit,
+            String second, String suite, String zip, String secondZip) {
+        var location = new NppesResponse.Address("LOCATION", first, firstUnit, "CHICAGO", "IL", zip, "US", "3125550100");
         when(nppes.findByNpi(NPI)).thenReturn(Optional.of(new NppesResponse.Provider(
                 NPI, "NPI-1", null, List.of(location), List.of(), List.of())));
         // Use the compact postal format provided by Medicare.
         when(medicare.findByNpi(NPI)).thenReturn(List.of(new MedicareProviderRow(NPI, null, null, "JANE", "DOE",
                 null, null, null, null, null, null, null, null, null, null, null, null, second, suite, "",
-                "CHICAGO", "IL", zip.replace("-", ""), "3125550199", null)));
+                "CHICAGO", "IL", secondZip, "3125550199", null)));
         when(simulated.findByNpi(NPI)).thenReturn(new SimulatedSourcesService.Sources(List.of(), List.of(), List.of()));
         return service.compare(NPI).real().locations();
     }

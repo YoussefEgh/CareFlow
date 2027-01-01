@@ -1,0 +1,228 @@
+/* Use shared high-contrast colors across the directory. */
+:root {
+  font: 16px/1.5 "Segoe UI", system-ui, sans-serif;
+  color: #112e49;
+  background: #f4f7fa;
+  --teal: #006e67;
+  --muted: #415a70;
+  --line: #dbe4ec;
+}
+* { box-sizing: border-box }
+body, h1, h2, h3, p, ul { margin: 0 }
+p { color: var(--muted) }
+a { color: var(--teal); text-underline-offset: 3px }
+button, input { font: inherit; color: inherit }
+button, .brand, .current, .toolbar, .heading, nav, label span {
+  display: flex; align-items: center; gap: .55rem;
+}
+button {
+  border: none; background: none; cursor: pointer; justify-content: center;
+  font-weight: 600; font-size: .93rem; border-radius: 8px; padding: .65rem 1rem;
+}
+:focus-visible { outline: 3px solid #147ac0; outline-offset: 3px }
+svg { flex: none }
+
+/* Anchor navigation to the same content grid as the search panel. */
+header { background: #102c49; color: white }
+nav, main { width: min(1140px, 91%); margin: auto }
+nav { min-height: 74px; gap: 3rem }
+nav a { align-self: stretch; color: inherit; text-decoration: none }
+nav a:focus-visible { outline-offset: -4px; outline-color: #58dfd1 }
+.brand { font-size: 1.44rem; font-weight: 700; letter-spacing: -.045em }
+.current { font-weight: 600; font-size: .94rem; box-shadow: inset 0 -3px #52e0cd }
+.current svg { color: #67e5d2 }
+.workspace { margin-left: auto; color: #c9dbe9; font-size: .9rem }
+main { padding: clamp(2rem, 4vw, 3.5rem) 0 4rem }
+h1, h2, h3 { line-height: 1.25; letter-spacing: -.025em }
+h1 { font-size: clamp(1.9rem, 3vw, 2.35rem); margin-bottom: .42rem }
+h2 { font-size: 1.32rem }
+h3 { font-size: 1.12rem }
+
+/* Group mode selection and the active form into a single card. */
+.panel {
+  background: white; border: 1px solid var(--line); border-radius: 16px;
+  box-shadow: 0 3px 9px #17355206, 0 1px 2px #17355205;
+}
+form { padding: clamp(1rem, 2.6vw, 2rem); margin-top: 1.75rem }
+.toolbar, .heading { justify-content: space-between }
+.modes { display: flex; background: #eff4f7; padding: 4px; border-radius: 11px }
+.modes button { color: var(--muted) }
+.modes button[aria-pressed=true] { color: var(--teal); background: white; box-shadow: 0 1px 4px #102c4926 }
+.clear { color: var(--teal); padding-inline: .45rem }
+.clear:hover, .modes button:hover { text-decoration: underline }
+.fields { display: grid; grid-template-columns: 2fr 1.5fr 1fr 9rem; gap: 1rem; align-items: end; margin-top: 1.55rem }
+.fields.lookup { grid-template-columns: 1fr 9rem }
+label { font-size: .9rem; font-weight: 600; min-width: 0 }
+label span { margin-top: .45rem; position: relative }
+label svg { position: absolute; left: .88rem; color: #60788b; pointer-events: none }
+input, .primary { height: 50px; border-radius: 9px; font-size: 1rem }
+input { width: 100%; border: 1px solid #aebfcd; padding: 0 .75rem 0 2.6rem; font-weight: 400 }
+input::placeholder { color: #617588 }
+input:focus { border-color: var(--teal); outline: 3px solid #008b8026 }
+.primary { background: var(--teal); color: white }
+.primary:hover { background: #00554f }
+.primary:disabled { cursor: progress }
+
+/* Differentiate search guidance and failures without relying on color alone. */
+.heading { margin: 2.25rem 0 1rem }
+.heading span, .count, .provider p { color: var(--muted); font-size: .88rem }
+.heading strong { margin-left: .25rem; font-weight: 600 }
+.empty { padding: 3.5rem 1rem; text-align: center }
+.symbol {
+  margin: 0 auto 1rem; display: grid; place-items: center; width: 68px; height: 68px;
+  background: #e4f6f3; border-radius: 50%; color: var(--teal);
+}
+.symbol svg { width: 32px; height: 32px }
+.error h3, .error .symbol { color: #a02a30 }
+.error .symbol { background: #ffedee }
+.empty p { margin-top: .45rem; font-size: .95rem }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+.spinner { width: 1.2em; height: 1.2em; border: 2px solid; border-right-color: transparent; border-radius: 50% }
+@media (prefers-reduced-motion: no-preference) {
+  .spinner { animation: spin .85s linear infinite }
+}
+@keyframes spin { to { transform: rotate(360deg) } }
+
+/* Align each provider with their own practice details and profile link. */
+.count { margin: -.5rem 0 .8rem }
+ul { padding: 0; list-style: none }
+.provider {
+  display: grid; grid-template-columns: 1fr 1.15fr 8rem; gap: 1.5rem;
+  align-items: start; padding: 1.5rem; overflow-wrap: anywhere;
+}
+.provider + .provider { border-top: 1px solid var(--line) }
+.view { border: 1px solid var(--teal); border-radius: 8px; padding: .65rem .9rem; text-align: center;
+  font-size: .95rem; font-weight: 600; text-decoration: none }
+.view:hover { background: #e4f6f3 }
+.provider p { margin: .25rem 0 .65rem }
+.specialties, .sites { font-size: .93rem }
+.sites > div { display: flex; gap: .55rem }
+.sites > div + div { margin-top: .85rem }
+.sites svg { color: var(--teal) }
+
+/* Give specialty names a consistent shape across search and profile views. */
+.specialties, .sources, .meta, .profileTitle { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center }
+.specialty { display: inline-block; padding: .3rem .6rem; background: #eef4f8; color: #234662;
+  border-radius: 6px; font-size: .93rem; font-weight: 600; max-width: 100% }
+
+/* Group contact information by site and keep attribution close to each value. */
+.profile { padding-top: 1.75rem; overflow-wrap: anywhere }
+.back { display: inline-flex; color: var(--teal); padding: .4rem 0; font-weight: 600;
+  text-decoration: none; margin-bottom: 1rem }
+.back:hover { text-decoration: underline }
+.profileTitle { justify-content: space-between; margin-bottom: 1.5rem; gap: 1rem }
+.sources { gap: .5rem 1.2rem; color: var(--muted); font-weight: 600; font-size: .93rem }
+.identity, .profileGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) }
+.identity { border-left: 4px solid var(--teal) }
+.identity strong { font-size: 1.35rem }
+.profileGrid { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; gap: 1.25rem; margin-block: 1.25rem }
+.profile h2, .message { display: flex; align-items: center; gap: .6rem; padding: 1.25rem 1.5rem }
+.profile h2 { font-size: 1.15rem; border-bottom: 1px solid var(--line) }
+.profile h2 svg { color: var(--teal) }
+.field { padding: 1.25rem 1.5rem }
+.field p { font-size: .93rem; margin-top: .35rem }
+.profileGrid section > .field + .field, .profile article + article { border-top: 1px solid var(--line) }
+.profile article .field + .field { padding-top: 0 }
+.profile article a { font-weight: 600 }
+.meta { color: var(--muted); font-size: .9rem; font-weight: 600; margin-bottom: .5rem }
+
+/* Pair every status color with a readable label, including missing evidence. */
+.badge { background: #edf1f5; color: #405468; border-radius: 2rem; font-size: .82rem; padding: .14rem .6rem }
+.badge[data-status=Corroborated] { background: #dff6ed; color: #086044 }
+.badge[data-status=Uncorroborated] { background: #e5efff; color: #184d91 }
+.badge[data-status=Conflicting] { background: #ffe8eb; color: #9a2130 }
+.badge[data-status=Ambiguous] { background: #fff1ce; color: #784600 }
+.demo { margin-top: 1.25rem; padding: 1.1rem 1.5rem; background: #f7f4ff; border-color: #dfd6f6 }
+.demo summary { color: #593994; font-weight: 600; cursor: pointer }
+.demo p { margin-top: .5rem }
+
+/* Keep source investigation accessible from the profile and from direct links. */
+.compareLink { display: inline-flex; align-items: center; padding: 0 1.3rem; border-radius: 9px;
+  text-decoration: none; font-weight: 600 }
+.tabs { display: flex; gap: .5rem; border-bottom: 1px solid #bdccda }
+.tabs button { border-radius: 8px 8px 0 0; color: var(--muted); padding-block: .9rem }
+.tabs [aria-selected=true] { color: var(--teal); background: white; box-shadow: inset 0 -3px currentColor }
+.tabs button:last-child { color: #60349b }
+.tabs button:last-child[aria-selected=true] { background: #f2eaff }
+
+/* Keep the summary stable as administrators narrow the visible findings. */
+.investigation { display: grid; gap: 1rem; margin-top: 1.25rem }
+.investigation .demo { color: #56358b; margin: 0; font-weight: 600 }
+.overview { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;
+  padding: 1.2rem 1.5rem }
+.overview h2 { padding: 0; border: 0; margin-bottom: .4rem }
+.overview select { display: block; color: #14334d; background: white; font: inherit; padding: .6rem .8rem;
+  border-radius: 8px; border: 1px solid #aebfcd; margin-top: .3rem; width: 100% }
+.overview label { min-width: min(100%, 15rem) }
+
+/* Keep category totals accessible as labeled toggles at every viewport width. */
+.summaryCards { display: grid; flex: 1 0 100%; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .7rem }
+.summaryCards button { flex-direction: column; align-items: flex-start; gap: .15rem; border: 1px solid transparent;
+  background: #edf1f5; color: #405468; text-align: left; padding: .85rem }
+.summaryCards strong { font-size: 1.6rem; line-height: 1.2; font-variant-numeric: tabular-nums }
+.summaryCards [data-category=agreements] { background: #dff6ed; color: #086044 }
+.summaryCards [data-category=ADDITIONAL] { background: #e5efff; color: #184d91 }
+.summaryCards [data-category=CONFLICTING] { background: #ffe8eb; color: #9a2130 }
+.summaryCards [data-category=AMBIGUOUS] { background: #fff1ce; color: #784600 }
+.summaryCards button:hover { border-color: currentColor }
+.summaryCards button[aria-pressed=true] { box-shadow: inset 0 0 0 2px currentColor }
+.observation details p { white-space: pre-wrap }
+
+/* Align observations across sources and label every classification in text. */
+.finding { display: grid; grid-template-columns: 28% 36% 36%; font-size: .95rem }
+.finding > div { padding: 1.3rem; min-width: 0 }
+.decision { background: #f8fafc; border-radius: 16px 0 0 16px }
+.decision h3 { text-transform: capitalize }
+.decision .badge { display: inline-block; font-weight: 650; margin: .65rem 0; padding: .22rem .7rem }
+.badge[data-rule=EXACT], .badge[data-rule=FORMAT_EQUIVALENT] { background: #dff6ed; color: #086044 }
+.badge[data-rule=CONFLICTING] { background: #ffe8eb; color: #9a2130 }
+.badge[data-rule=AMBIGUOUS] { background: #fff1ce; color: #784600 }
+.badge[data-rule=ADDITIONAL] { background: #e5efff; color: #184d91 }
+.evidenceCell { border-left: 1px solid var(--line) }
+.evidenceCell h4 { margin: 0 0 .5rem; color: var(--teal); font-size: 1rem }
+.observation > span, .observation small { display: block; font-size: .86rem; color: var(--muted) }
+.observation > span { margin-top: .65rem }
+.observation details { margin-top: .55rem }
+.observation summary { color: var(--teal); cursor: pointer }
+.history p { padding: 0 1.5rem 1rem }
+.history h2 { margin-bottom: 1rem }
+
+/* Keep the source columns parallel on tablets and stack them on small phones. */
+@media (max-width: 880px) {
+  .finding { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .decision { grid-column: 1 / -1; border-radius: 16px 16px 0 0 }
+  .evidenceCell:first-of-type { border-left: none }
+  .overview label { width: 100% }
+  .summaryCards { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+}
+@media (max-width: 620px) {
+  .finding { grid-template-columns: minmax(0, 1fr) }
+  .finding > div, .overview { padding: 1rem }
+  .evidenceCell { border-left: none; border-top: 1px solid var(--line) }
+  .tabs button { padding: .7rem; flex: 1 }
+  .summaryCards { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+}
+
+/* Stack search fields and provider details before narrow screens force horizontal scrolling. */
+@media (max-width: 880px) {
+  .fields { grid-template-columns: 1fr 1fr }
+  .provider { grid-template-columns: 1fr 1fr }
+  .view { justify-self: start }
+  .profileGrid { grid-template-columns: 1fr }
+  .workspace { display: none }
+}
+@media (max-width: 620px) {
+  nav { gap: .5rem; justify-content: space-between; min-height: 64px }
+  .brand { font-size: 1.15rem }
+  .current { font-size: .8rem }
+  .current svg { display: none }
+  .fields, .fields.lookup, .provider, .identity { grid-template-columns: 1fr }
+  .identity .field + .field { padding-top: 0 }
+  .field, .profile h2, .demo { padding: 1rem }
+  .provider { padding: 1.1rem; gap: 1rem }
+  .toolbar { flex-wrap: wrap }
+  .modes button { padding: .65rem .52rem; font-size: .84rem }
+  .modes svg { display: none }
+  .heading span { font-size: .78rem }
+  .empty { padding-block: 2rem }
+}

@@ -266,7 +266,7 @@ public class ProviderComparisonService {
         for (Location a : left) {
             List<Location> matches = right.stream().filter(b -> sameLocation(a, b)).toList();
             // Compare phones only when a single corresponding location exists.
-            if (matches.size() == 1) {
+            if (matches.size() == 1 && left.stream().filter(other -> sameLocation(other, matches.getFirst())).count() == 1) {
                 Location b = matches.getFirst();
                 Classification address = address(a).equals(address(b)) ? Classification.EXACT
                         : Classification.FORMAT_EQUIVALENT;
@@ -281,7 +281,7 @@ public class ProviderComparisonService {
             }
             // Leave incomplete or multiply matched locations unresolved.
             else {
-                boolean uncertain = !complete(a) || matches.size() > 1
+                boolean uncertain = !complete(a) || !matches.isEmpty()
                         || right.stream().anyMatch(b -> potentiallySameLocation(a, b));
                 Classification result = right.isEmpty() ? Classification.MISSING
                         : uncertain ? Classification.AMBIGUOUS : Classification.ADDITIONAL;
@@ -291,7 +291,7 @@ public class ProviderComparisonService {
         // Preserve locations found only in the second source.
         for (Location b : right) {
             // Avoid repeating addresses already paired with the first source.
-            if (left.stream().noneMatch(a -> sameLocation(a, b)))
+            if (output.stream().noneMatch(finding -> finding.evidence().size() == 2 && finding.evidence().contains(b)))
                 output.add(new LocationFinding(left.isEmpty() ? Classification.MISSING
                         : !complete(b) || left.stream().anyMatch(a -> potentiallySameLocation(a, b))
                         ? Classification.AMBIGUOUS : Classification.ADDITIONAL,
@@ -299,24 +299,51 @@ public class ProviderComparisonService {
         }
     }
 
+    // Accept one trailing suite identifier, preserving leading zeros and internal hyphens.
+    private static final Pattern SUITE = Pattern.compile(
+            "^(?:(.+?)\\s+)?(?:STE\\s+#?\\s*|#\\s*)([A-Z0-9]+(?:-[A-Z0-9]+)*)$");
+
+    // Keep street directions separate from suite syntax for postal corroboration.
+    private record Premise(String street, String unit, boolean uncertain) {
+        // Apply cardinal abbreviations only to the extracted street.
+        String directionalStreet() {
+            return DIRECTION.matcher(street).replaceAll(match -> match.group().substring(0, 1));
+        }
+    }
+
+    // Parse inline and second-line suites without interpreting apartment or building numbers as suites.
+    private static Premise premise(Location location) {
+        String street = Objects.toString(normalize("address", location.address1()), "");
+        String unit = Objects.toString(normalize("address", location.address2()), "");
+        // Keep an incomplete inline marker associated with its building for review.
+        if (unit.isEmpty() && street.matches(".+ (?:STE|#)$")) {
+            return new Premise(street.substring(0, street.lastIndexOf(' ')), "", true);
+        }
+        var match = SUITE.matcher(unit.isEmpty() ? street : unit);
+        // Only move a trailing unit when the street remains intact and no other unit is present.
+        if (match.matches() && (unit.isEmpty() == (match.group(1) != null))) {
+            String base = unit.isEmpty() ? match.group(1) : street;
+            // Protect explicit unit types and numbered routes from generic hash notation.
+            if (!base.matches(".*\\b(APT|APARTMENT|UNIT|BLDG|BUILDING|STE|ROUTE|HWY|HIGHWAY|PO BOX)\\b.*")
+                    && !base.contains("#")) {
+                return new Premise(base, "STE " + match.group(2), location.suppressed());
+            }
+        }
+        // Incomplete suite markers cannot establish an exact practice match.
+        boolean incomplete = (street + " " + unit).trim().matches(".*(?:\\bSTE|#)$");
+        return new Premise(street, unit, location.suppressed() || incomplete);
+    }
+
     // Require known street, city and state and avoid joining locations with uncertain suites.
     private static boolean sameLocation(Location a, Location b) {
-        return complete(a) && complete(b) && !a.suppressed() && !b.suppressed()
-                && street(a).equals(street(b)) && supportedDirection(a, b)
-                && Objects.equals(normalize("address", a.address2()), normalize("address", b.address2()))
+        Premise left = premise(a), right = premise(b);
+        return complete(a) && complete(b) && !left.uncertain() && !right.uncertain()
+                && left.directionalStreet().equals(right.directionalStreet()) && supportedDirection(a, b, left, right)
+                && left.unit().equals(right.unit())
                 && normalize("address", a.city()).equals(normalize("address", b.city()))
                 && normalize("address", a.state()).equals(normalize("address", b.state()))
                 && (!StringUtils.hasText(a.postalCode()) || !StringUtils.hasText(b.postalCode())
                     || postal(a).equals(postal(b)));
-    }
-
-    // Limit cardinal abbreviations to numbered street prefixes and directions after a street type.
-    private static String street(Location location) {
-        String line = normalize("address", location.address1());
-        // Leave incomplete streets available for missing-evidence checks.
-        if (line == null) return null;
-        // Retain the house number or street type and the direction's first letter.
-        return DIRECTION.matcher(line).replaceAll(match -> match.group().substring(0, 1));
     }
 
     // Compare ZIP+4 with or without its separator while retaining the reported text.
@@ -325,23 +352,22 @@ public class ProviderComparisonService {
     }
 
     // Require a shared ZIP for directional substitutions and ZIP+4 when the direction may be the street name.
-    private static boolean supportedDirection(Location a, Location b) {
+    private static boolean supportedDirection(Location a, Location b, Premise left, Premise right) {
         // Ordinary matches need no extra corroboration.
-        if (Objects.equals(normalize("address", a.address1()), normalize("address", b.address1()))) return true;
-        boolean standalone = street(a).matches("[0-9]+ [NSEW] [^ ]+");
+        if (left.street().equals(right.street())) return true;
+        boolean standalone = left.directionalStreet().matches("[0-9]+ [NSEW] [^ ]+");
         return postal(a).equals(postal(b)) && postal(a).matches(standalone ? "[0-9]{9}" : "[0-9]{5}([0-9]{4})?");
     }
 
     // Flag same-building records as uncertain when a suite or another component is unavailable.
     private static boolean potentiallySameLocation(Location a, Location b) {
+        Premise left = premise(a), right = premise(b);
         return StringUtils.hasText(a.address1()) && StringUtils.hasText(b.address1())
-                && Objects.equals(street(a), street(b))
+                && left.directionalStreet().equals(right.directionalStreet())
                 && Objects.equals(normalize("address", a.city()), normalize("address", b.city()))
                 && Objects.equals(normalize("address", a.state()), normalize("address", b.state()))
-                && (!StringUtils.hasText(a.address2()) || !StringUtils.hasText(b.address2())
-                    || a.suppressed() || b.suppressed()
-                    || (Objects.equals(normalize("address", a.address2()), normalize("address", b.address2()))
-                        && !supportedDirection(a, b)));
+                && (left.unit().isEmpty() || right.unit().isEmpty() || left.uncertain() || right.uncertain()
+                    || left.unit().equals(right.unit()));
     }
 
     // Normalize only uncontroversial formatting and explicitly recognized specialty labels.
@@ -381,8 +407,11 @@ public class ProviderComparisonService {
     // Keep the address as reported alongside its conservative comparison form.
     static Evidence addressEvidence(Location l) {
         String value = address(l);
-        // Apply directional rules only to the street component of the displayed evidence.
-        String normalized = Objects.toString(street(l), "") + normalize("address", value.substring(value.indexOf('|')));
+        // Display the same street and suite components used for comparison.
+        Premise site = premise(l);
+        String normalized = String.join("|", site.directionalStreet(), site.unit(),
+                Objects.toString(normalize("address", l.city()), ""), Objects.toString(normalize("address", l.state()), ""),
+                Objects.toString(normalize("address", l.postalCode()), ""));
         return new Evidence(l.source(), l.simulated(), l.sourceDate(), value, normalized);
     }
     // Attach source identity to an original and normalized field value.
