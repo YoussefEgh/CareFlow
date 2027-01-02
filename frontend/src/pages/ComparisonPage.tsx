@@ -94,7 +94,7 @@ export default function ComparisonPage({ comparison }: { comparison: Comparison 
 
   // Remount the findings when switching tabs so filters never carry between evidence groups.
   return <>
-    <div className="profileTitle"><div><h1>Source comparison</h1><p>NPI {comparison.npi}</p></div></div>
+    <div className="profileTitle"><div><h1 tabIndex={-1}>Source comparison</h1><p>NPI {comparison.npi}</p></div></div>
     <div className="tabs" role="tablist" aria-label="Evidence type" onKeyDown={move}>
       {['Real sources', 'Demonstration · Simulated'].map((label, i) =>
         <button role="tab" key={label} id={'tab' + i} aria-controls="findings"
@@ -129,9 +129,16 @@ function Findings({ comparison, demo }: { comparison: Comparison; demo: boolean 
     if (key === 'agreements') return rule === 'EXACT' || rule === 'FORMAT_EQUIVALENT'
     return key === 'all' || key === rule
   }
-  // Use the active tab's full evidence set for counts even when a filter is selected.
-  const count = (key: string) => rows.filter(row => matches(row, key)).length
-  const visible = rows.filter(row => matches(row, filter))
+  // Collect all classification totals and the visible subset in one pass.
+  const counts: Record<string, number> = {}
+  const visible = rows.filter(row => {
+    counts[row.classification] = (counts[row.classification] ?? 0) + 1
+    return matches(row, filter)
+  })
+  // Derive combined categories from the totals without scanning rows again.
+  const count = (key: string) => counts[key] ?? 0
+  counts.review = count('CONFLICTING') + count('AMBIGUOUS')
+  counts.agreements = count('EXACT') + count('FORMAT_EQUIVALENT')
 
   // Show source availability separately from field-level gaps.
   return <div className="investigation">

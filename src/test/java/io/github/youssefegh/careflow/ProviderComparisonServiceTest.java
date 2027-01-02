@@ -87,7 +87,7 @@ class ProviderComparisonServiceTest {
     @Test
     void reportsSourceFailuresWithoutInventingConflicts() {
         // Simulate a registry outage alongside an empty Medicare response.
-        when(nppes.findByNpi(NPI)).thenThrow(new IllegalStateException());
+        when(nppes.findByNpi(NPI)).thenThrow(new NppesClient.RegistryFailure("offline", null));
         when(medicare.findByNpi(NPI)).thenReturn(List.of());
         when(simulated.findByNpi(NPI)).thenReturn(new SimulatedSourcesService.Sources(List.of(), List.of(), List.of()));
         var result = service.compare(NPI);
@@ -95,6 +95,57 @@ class ProviderComparisonServiceTest {
         assertEquals("UNAVAILABLE", result.sourceStatus().get("NPPES"));
         assertEquals("MISSING", result.sourceStatus().get("MEDICARE"));
         assertTrue(result.real().fields().isEmpty());
+    }
+
+    // An unavailable database should not prevent independent source reads.
+    @Test
+    void distinguishesDatabaseOutagesFromDefects() {
+        when(medicare.findByNpi(NPI)).thenThrow(new org.springframework.dao.DataAccessResourceFailureException("offline"))
+                .thenThrow(new IllegalStateException("unexpected state"));
+        when(simulated.findByNpi(NPI)).thenThrow(new org.springframework.dao.QueryTimeoutException("timeout"));
+        var result = service.compare(NPI);
+        assertEquals("UNAVAILABLE", result.sourceStatus().get("MEDICARE"));
+        assertEquals("UNAVAILABLE", result.sourceStatus().get("SIMULATED_EHR"));
+        assertEquals("MISSING", result.sourceStatus().get("NPPES"));
+        // Local defects must propagate instead of appearing as source outages.
+        assertThrows(IllegalStateException.class, () -> service.compare(NPI));
+        when(nppes.findByNpi(NPI)).thenThrow(new NullPointerException("unexpected null"));
+        assertThrows(NullPointerException.class, () -> service.compare(NPI));
+    }
+
+    // Multiple affiliations at one contact must not prevent a confirmed phone comparison.
+    @Test
+    void comparesDuplicateEnrollmentsWithoutLosingEvidence() {
+        var site = new NppesResponse.Address("LOCATION", "12 MAIN ST", "STE 2", "CHICAGO", "IL",
+                "60601", "US", "3125550100");
+        when(nppes.findByNpi(NPI)).thenReturn(Optional.of(new NppesResponse.Provider(NPI, "NPI-1",
+                null, List.of(site), List.of(), List.of())));
+        when(simulated.findByNpi(NPI)).thenReturn(new SimulatedSourcesService.Sources(List.of(), List.of(), List.of()));
+        // Keep identical contacts, formatting variants and an independent suite in the raw rows.
+        var rows = List.of(enrollment("A", "STE 2", "3125550100"), enrollment("B", "STE 2", "3125550100"),
+                enrollment("C", "SUITE 2", "312-555-0100"), enrollment("D", "STE 3", "3125550101"));
+        when(medicare.findByNpi(NPI)).thenReturn(rows);
+        var result = service.compare(NPI);
+        assertEquals(rows, result.medicare());
+        assertEquals(2, result.real().locations().size());
+        var matched = result.real().locations().getFirst();
+        assertEquals(ProviderComparisonService.Classification.FORMAT_EQUIVALENT, matched.phone().classification());
+        assertEquals(3, matched.phone().evidence().size());
+        assertEquals("STE 3", result.real().locations().getLast().evidence().getFirst().address2());
+
+        // Distinct phones at the same suite remain separate evidence requiring review.
+        when(medicare.findByNpi(NPI)).thenReturn(List.of(rows.getFirst(), enrollment("E", "STE 2", "3125550199")));
+        var competing = service.compare(NPI).real().locations();
+        assertEquals(3, competing.size());
+        assertTrue(competing.stream().allMatch(l -> l.phone() == null
+                && l.classification() == ProviderComparisonService.Classification.AMBIGUOUS));
+    }
+
+    // Model separate affiliations sharing the same building.
+    private static MedicareProviderRow enrollment(String organization, String suite, String phone) {
+        return new MedicareProviderRow(NPI, null, organization, "Jane", "Doe", null, null, null, null,
+                null, null, null, null, null, organization, null, null, "12 MAIN ST", suite, null,
+                "CHICAGO", "IL", "60601", phone, null);
     }
 
     // A single conflicting name must not also be reported as additional information.

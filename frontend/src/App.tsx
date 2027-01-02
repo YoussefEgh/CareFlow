@@ -1,4 +1,5 @@
-import { BrowserRouter, Link, Route, Routes, useMatch } from 'react-router'
+import { useLayoutEffect, useRef } from 'react'
+import { BrowserRouter, Link, Route, Routes, useLocation, useMatch, useNavigationType } from 'react-router'
 import ProfilePage from './pages/ProfilePage'
 import Icon from './components/Icon'
 import SearchPage from './pages/SearchPage'
@@ -10,7 +11,23 @@ export default function App() {
 
 // Keep the search mounted so returning preserves results and entered criteria.
 function Directory() {
-  const profile = useMatch('/providers/:npi/*')
+  const details = useMatch('/providers/:npi')
+  const comparison = useMatch('/providers/:npi/comparison')
+  const profile = details ?? comparison
+  const { pathname } = useLocation()
+  const action = useNavigationType()
+  const previous = useRef(pathname)
+
+  // Restore the originating result on Back and announce the directory on other returns.
+  useLayoutEffect(() => {
+    if (!profile && previous.current !== pathname) {
+      const link = Array.from(document.querySelectorAll<HTMLAnchorElement>('#search .view'))
+        .find(item => item.pathname === previous.current)
+      const target = action === 'POP' && link ? link : document.querySelector<HTMLElement>('#search h1')
+      target?.focus()
+    }
+    previous.current = pathname
+  }, [pathname, action, profile])
   return <>
     <header><nav aria-label="Main">
       <Link className="brand" to="/" aria-label="CareFlow home">

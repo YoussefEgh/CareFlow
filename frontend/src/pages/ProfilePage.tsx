@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { getProviderDetails } from '../api/providers'
 import { availability, type Comparison, type Profile } from '../types/provider'
@@ -13,6 +13,15 @@ export default function ProfilePage({ view }: { view: 'profile' | 'comparison' }
   const location = useLocation()
   const [profile, setProfile] = useState<Profile | Comparison | null>()
   const [error, setError] = useState('')
+  const main = useRef<HTMLElement>(null)
+
+  // Announce the destination without interrupting someone who already moved to a control.
+  useEffect(() => {
+    const region = main.current
+    if (!region || (region.contains(document.activeElement) && document.activeElement !== region)) return
+    const destination = region.querySelector<HTMLElement>('h1') ?? region
+    destination.focus()
+  }, [profile, error])
 
   // Reset the viewport and reject invalid deep links before contacting the backend.
   useEffect(() => {
@@ -36,14 +45,14 @@ export default function ProfilePage({ view }: { view: 'profile' | 'comparison' }
   }, [npi, view])
 
   // Direct links return to the directory even without a previous history entry.
-  return <main className="profile">
+  return <main className="profile" ref={main} tabIndex={-1} aria-label={'Provider ' + view}>
     {location.state?.fromProfile || location.state?.fromSearch
       ? <button className="back" onClick={() => navigate(-1)}>← Back to {view === 'comparison' ? 'profile' : 'results'}</button>
       : view === 'comparison' && /^\d{10}$/.test(npi) ? <Link className="back" to={'/providers/' + npi}>← Provider profile</Link>
       : <Link className="back" to="/">← Provider search</Link>}
     {error ? <p role="alert" className="panel message">{error}</p>
       : profile === undefined ? <p className="panel message" role="status"><i className="spinner"/> Loading {view}…</p>
-      : profile === null ? <p className="panel message">No provider found for NPI {npi}.</p>
+      : profile === null ? <p role="status" className="panel message">No provider found for NPI {npi}.</p>
       : 'real' in profile ? <ComparisonPage comparison={profile}/> : <ProfileDetails profile={profile}/>}
   </main>
 }
@@ -57,7 +66,7 @@ function ProfileDetails({ profile }: { profile: Profile }) {
   // Show identity and availability even when a source cannot supply evidence.
   return <>
     <div className="profileTitle">
-      <div><h1>Provider profile</h1><p>NPI {profile.npi}</p></div>
+      <div><h1 tabIndex={-1}>Provider profile</h1><p>NPI {profile.npi}</p></div>
       <div className="sources"><span>NPPES · {availability[NPPES]}</span><span>Medicare · {availability[MEDICARE]}</span></div>
       <Link className="compareLink primary" to="comparison" state={{ fromProfile: true }}>Compare Sources</Link>
     </div>

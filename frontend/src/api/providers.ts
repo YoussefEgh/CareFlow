@@ -1,4 +1,5 @@
 import type { Comparison, Profile, Provider, Search } from '../types/provider'
+import { isDetails, isProvider } from './validation'
 
 // Keep a missing profile distinct from an unavailable directory.
 export async function getProviderDetails(npi: string, view: 'profile' | 'comparison',
@@ -8,20 +9,20 @@ export async function getProviderDetails(npi: string, view: 'profile' | 'compari
   if (response.status === 404) return null
   // Reject failed requests before reading any provider information.
   if (!response.ok) throw new Error('Profile unavailable')
-  const profile: Profile | Comparison = await response.json()
+  const profile: unknown = await response.json()
   // Only display the provider identified by the current route.
-  if (profile?.npi !== npi || !profile.sourceStatus) throw new Error('Unexpected profile')
+  if (!isDetails(profile, npi, view)) throw new Error('Unexpected provider response')
   return profile
 }
 
 // Present a single NPI lookup and a directory search as the same result list.
-export async function searchProviders(search: Search, signal: AbortSignal): Promise<Provider[]> {
+export async function searchProviders(search: Search, signal: AbortSignal): Promise<{ providers: Provider[]; limit?: number }> {
   const byNpi = 'npi' in search
   const suffix = byNpi ? '/' + search.npi : '?' + new URLSearchParams(search)
   const response = await fetch('/api/providers' + suffix, { signal })
 
   // An unknown NPI is an empty result, while service failures need a retry.
-  if (byNpi && response.status === 404) return []
+  if (byNpi && response.status === 404) return { providers: [] }
   // Hide internal error bodies and give the administrator a useful next step.
   if (!response.ok) {
     const messages: Record<number, string> = {
@@ -32,9 +33,12 @@ export async function searchProviders(search: Search, signal: AbortSignal): Prom
   }
 
   // Reject unexpected responses before rendering any directory entries.
-  const data = await response.json()
-  if (byNpi ? data?.npi !== search.npi : !Array.isArray(data)) {
+  const data: unknown = await response.json()
+  const providers = byNpi ? [data] : data
+  if (!Array.isArray(providers) || !providers.every(isProvider) || (byNpi && providers[0].npi !== search.npi)) {
     throw new Error('The directory returned an unexpected response. Please retry.')
   }
-  return byNpi ? [data] : data
+  // The registry cap applies before local filtering and cannot establish a total match count.
+  const limit = Number(response.headers.get('X-NPPES-Search-Limit'))
+  return { providers, limit: !byNpi && Number.isSafeInteger(limit) && limit > 0 ? limit : undefined }
 }

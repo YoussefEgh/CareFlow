@@ -76,8 +76,8 @@ final class SpecialtyNormalizer {
         String canonical = LABELS.containsKey(reported) ? reported : alias;
         // Never override a conflicting or unreviewed taxonomy identifier with a synonym.
         if (reported.matches("[A-Z0-9]{10}") && alias != null && !reported.equals(alias)) canonical = null;
-        // Unmapped codes remain separate from established concepts with similar names.
-        String key = canonical != null ? canonical : reported.isEmpty() ? "label:" + label : "code:" + reported + ":" + label;
+        // Match full unreviewed labels across sources without assigning a code to the uncoded source.
+        String key = canonical != null ? canonical : label.isEmpty() ? "code:" + reported : "label:" + label;
         String normalized = canonical == null ? (label.isEmpty() ? reported : label) : LABELS.get(canonical);
         Evidence value = new Evidence(source.name(), source.simulated(), null, original, normalized, code, canonical);
         var group = groups.computeIfAbsent(key, ignored -> new ArrayList<>());
@@ -93,6 +93,9 @@ final class SpecialtyNormalizer {
     // Withhold equivalence when unmatched descriptions lack a reviewed relationship.
     private static Classification classify(List<Evidence> group, List<Evidence> unmatched, boolean missing) {
         Evidence first = group.getFirst();
+        // Identical descriptions cannot settle competing taxonomy identifiers.
+        if (group.stream().map(Evidence::taxonomyCode).filter(StringUtils::hasText)
+                .map(code -> code.trim().toUpperCase(Locale.ROOT)).distinct().count() > 1) return AMBIGUOUS;
         // A reviewed label with a competing code requires review even in isolation.
         if (first.canonicalCode() == null && CODES.containsKey(first.normalized())) return AMBIGUOUS;
         // Shared identifiers establish equivalence even when source descriptions differ.

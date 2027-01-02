@@ -15,6 +15,16 @@ import org.springframework.web.util.UriBuilder;
 
 @Component
 public class NppesClient {
+    // Expose the upstream page cap independently of local filtering and deduplication.
+    static final int SEARCH_LIMIT = 200;
+
+    // Identify registry failures without intercepting unrelated application errors.
+    static final class RegistryFailure extends IllegalStateException {
+        // Retain the external cause for diagnostics without exposing it to callers over HTTP.
+        RegistryFailure(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
 
     private final RestClient restClient;
 
@@ -38,7 +48,7 @@ public class NppesClient {
                 .queryParam("address_purpose", "LOCATION")
                 .queryParam("city", "{city}")
                 .queryParam("state", "{state}")
-                .queryParam("limit", 200)
+                .queryParam("limit", SEARCH_LIMIT)
                 .build(specialty, city, state));
     }
 
@@ -55,7 +65,7 @@ public class NppesClient {
         NppesResponse.Provider provider = response.results().get(0);
         if (response.resultCount() != 1 || provider == null || !npi.equals(provider.number())
                 || !"NPI-1".equals(provider.enumerationType())) {
-            throw new IllegalStateException("NPPES returned an invalid or error response");
+            throw new RegistryFailure("NPPES returned an invalid or error response", null);
         }
         return Optional.of(provider);
     }
@@ -73,12 +83,13 @@ public class NppesClient {
             if (response == null || response.resultCount() == null || response.resultCount() < 0
                     || (response.results() == null && response.resultCount() > 0)
                     || (response.results() != null && response.results().size() != response.resultCount())) {
-                throw new IllegalStateException("NPPES returned an invalid or error response");
+                throw new RegistryFailure("NPPES returned an invalid or error response", null);
             }
             return response;
         }
+        // Translate transport, HTTP and response conversion failures at the registry boundary.
         catch (RestClientException ex) {
-            throw new IllegalStateException("NPPES request failed", ex);
+            throw new RegistryFailure("NPPES request failed", ex);
         }
     }
 }

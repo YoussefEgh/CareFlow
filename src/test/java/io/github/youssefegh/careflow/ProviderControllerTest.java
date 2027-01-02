@@ -41,7 +41,7 @@ class ProviderControllerTest {
     @Test
     void mapsMissingProviderAndUpstreamFailure() throws Exception {
         when(service.findByNpi("1952557316")).thenReturn(Optional.empty())
-                .thenThrow(new IllegalStateException("internal failure detail"));
+                .thenThrow(new NppesClient.RegistryFailure("internal failure detail", null));
         mvc.perform(get("/api/providers/1952557316")).andExpect(status().isNotFound());
         mvc.perform(get("/api/providers/1952557316")).andExpect(status().isBadGateway())
                 .andExpect(content().string(""));
@@ -53,6 +53,7 @@ class ProviderControllerTest {
         when(service.search("Cardiology", "Schaumburg", "IL")).thenReturn(List.of());
         mvc.perform(get("/api/providers").param("specialty", "Cardiology")
                 .param("city", "Schaumburg").param("state", "IL"))
-                .andExpect(status().isOk()).andExpect(content().json("[]"));
+                .andExpect(status().isOk()).andExpect(header().string("X-NPPES-Search-Limit", "200"))
+                .andExpect(content().json("[]"));
     }
 }

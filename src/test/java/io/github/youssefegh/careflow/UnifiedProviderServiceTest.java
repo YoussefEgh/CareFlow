@@ -79,6 +79,25 @@ class UnifiedProviderServiceTest {
         assertTrue(values.stream().allMatch(v -> v.classification() == AMBIGUOUS && v.selected() == null));
     }
 
+    // An identical full label can agree without assigning an unreviewed code to Medicare.
+    @Test
+    void matchesUncodedDescriptionAndPreservesCompetingCodes() {
+        var first = new NppesResponse.Taxonomy("207N00000X", "Dermatology", true);
+        var shared = specialtyProfile("Dermatology", first);
+        assertEquals(1, shared.size());
+        assertEquals(EXACT, shared.getFirst().classification());
+        assertFalse(shared.getFirst().uncorroborated());
+        assertTrue(shared.getFirst().evidence().stream().anyMatch(e -> first.code().equals(e.taxonomyCode())));
+        assertTrue(shared.getFirst().evidence().stream().allMatch(e -> e.canonicalCode() == null));
+        // Case differences are equivalent, but unrelated identifiers cannot be silently merged.
+        assertEquals(FORMAT_EQUIVALENT, specialtyProfile("DERMATOLOGY", first).getFirst().classification());
+        var second = new NppesResponse.Taxonomy("999999999X", "Dermatology", false);
+        var disputed = specialtyProfile("Dermatology", first, second).getFirst();
+        assertEquals(AMBIGUOUS, disputed.classification());
+        assertNull(disputed.selected());
+        assertEquals(3, disputed.evidence().size());
+    }
+
     // A recognized identifier can establish the specialty without a description.
     @Test
     void usesReportedCodeWhenDescriptionIsAbsent() {
@@ -140,7 +159,8 @@ class UnifiedProviderServiceTest {
     @Test
     void distinguishesMissingAndUnavailable() {
         registryFixture();
-        when(medicare.findByNpi(NPI)).thenReturn(List.of()).thenThrow(new IllegalStateException());
+        when(medicare.findByNpi(NPI)).thenReturn(List.of())
+                .thenThrow(new org.springframework.dao.DataAccessResourceFailureException("offline"));
         // Compare the same registry evidence against both availability states.
         for (String status : List.of("MISSING", "UNAVAILABLE")) {
             var profile = service.profile(NPI);

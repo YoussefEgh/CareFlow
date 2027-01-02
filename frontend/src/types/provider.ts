@@ -65,10 +65,13 @@ export interface Comparison {
 // Use consistent labels for an absent record and an unsuccessful lookup.
 export const availability = { AVAILABLE: 'Available', MISSING: 'No record', UNAVAILABLE: 'Unavailable' }
 
+// Share supported decisions between runtime checks and TypeScript.
+export const classifications = ['EXACT', 'FORMAT_EQUIVALENT', 'ADDITIONAL', 'MISSING', 'CONFLICTING', 'AMBIGUOUS'] as const
+
 // Render the backend decision independently from whether another source confirmed it.
 export interface ProfileValue {
   selected: string | null
-  classification: 'EXACT' | 'FORMAT_EQUIVALENT' | 'ADDITIONAL' | 'MISSING' | 'CONFLICTING' | 'AMBIGUOUS'
+  classification: typeof classifications[number]
   uncorroborated: boolean
   evidence: Evidence[]
 }

@@ -1,14 +1,18 @@
 package io.github.youssefegh.careflow;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.TransientDataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -85,7 +89,7 @@ public class ProviderComparisonService {
             realSources.add(nppesSource(provider));
         }
         // Keep the Medicare lookup available after an NPPES failure.
-        catch (RuntimeException ex) {
+        catch (NppesClient.RegistryFailure ex) {
             status.put("NPPES", "UNAVAILABLE");
         }
         // Retrieve Medicare rows by their indexed NPI.
@@ -95,7 +99,7 @@ public class ProviderComparisonService {
             realSources.add(medicareSource(rows));
         }
         // Distinguish a failed database lookup from an empty enrollment list.
-        catch (RuntimeException ex) {
+        catch (DataAccessResourceFailureException | TransientDataAccessException ex) {
             status.put("MEDICARE", "UNAVAILABLE");
         }
         // Retrieve simulated sources separately and retain historical claims as context.
@@ -113,7 +117,7 @@ public class ProviderComparisonService {
             }
         }
         // Mark the shared MongoDB lookup failure across all three categories.
-        catch (RuntimeException ex) {
+        catch (DataAccessResourceFailureException | TransientDataAccessException ex) {
             status.put("SIMULATED_EHR", "UNAVAILABLE");
             status.put("SIMULATED_PAYER", "UNAVAILABLE");
             status.put("SIMULATED_CLAIMS", "UNAVAILABLE");
@@ -260,43 +264,64 @@ public class ProviderComparisonService {
         }
     }
 
-    // Compare phones only for locations with a complete, unambiguous address match.
+    // Compare unique practice contacts while retaining the original enrollment rows in the result.
     private static void compareLocations(List<Location> left, List<Location> right, List<LocationFinding> output) {
-        // Associate locations before considering their phone numbers.
-        for (Location a : left) {
-            List<Location> matches = right.stream().filter(b -> sameLocation(a, b)).toList();
-            // Compare phones only when a single corresponding location exists.
-            if (matches.size() == 1 && left.stream().filter(other -> sameLocation(other, matches.getFirst())).count() == 1) {
-                Location b = matches.getFirst();
-                Classification address = address(a).equals(address(b)) ? Classification.EXACT
-                        : Classification.FORMAT_EQUIVALENT;
-                // Separate missing numbers from formatting differences and conflicts.
-                Classification phone = !StringUtils.hasText(a.phone()) || !StringUtils.hasText(b.phone())
-                        ? Classification.MISSING : a.phone().equals(b.phone()) ? Classification.EXACT
-                        : Objects.equals(normalize("phone", a.phone()), normalize("phone", b.phone()))
-                        ? Classification.FORMAT_EQUIVALENT : Classification.CONFLICTING;
-                output.add(new LocationFinding(address, List.of(a, b), List.of(addressEvidence(a), addressEvidence(b)),
-                        new Finding("phone", phone,
-                        List.of(locationEvidence(a, "phone"), locationEvidence(b, "phone")))));
+        var first = contacts(left);
+        var second = contacts(right);
+        var paired = new HashSet<Contact>();
+        // Require a unique counterpart in both directions before comparing phones.
+        for (var a : first.keySet()) {
+            var matches = second.keySet().stream().filter(a::matches).toList();
+            // Exclude competing right or left contacts before pairing the source observations.
+            if (matches.size() == 1 && first.keySet().stream().filter(matches.getFirst()::matches).count() == 1) {
+                Contact b = matches.getFirst();
+                paired.add(b);
+                var evidence = Stream.concat(first.get(a).stream(), second.get(b).stream()).toList();
+                Classification address = evidence.stream().map(ProviderComparisonService::address).distinct().count() == 1
+                        ? Classification.EXACT : Classification.FORMAT_EQUIVALENT;
+                // Compare only the phone values attached to this matched pair.
+                Classification phone = a.phone() == null || b.phone() == null ? Classification.MISSING
+                        : evidence.stream().map(Location::phone).distinct().count() == 1 ? Classification.EXACT
+                        : a.phone().equals(b.phone()) ? Classification.FORMAT_EQUIVALENT : Classification.CONFLICTING;
+                output.add(new LocationFinding(address, evidence, addresses(evidence), new Finding("phone", phone,
+                        evidence.stream().map(site -> locationEvidence(site, "phone")).toList())));
             }
-            // Leave incomplete or multiply matched locations unresolved.
+            // Retain unmatched and competing contacts without comparing their numbers.
             else {
-                boolean uncertain = !complete(a) || !matches.isEmpty()
-                        || right.stream().anyMatch(b -> potentiallySameLocation(a, b));
-                Classification result = right.isEmpty() ? Classification.MISSING
-                        : uncertain ? Classification.AMBIGUOUS : Classification.ADDITIONAL;
-                output.add(new LocationFinding(result, List.of(a), List.of(addressEvidence(a)), null));
+                output.add(unpaired(a, first.get(a), second.keySet()));
             }
         }
-        // Preserve locations found only in the second source.
-        for (Location b : right) {
-            // Avoid repeating addresses already paired with the first source.
-            if (output.stream().noneMatch(finding -> finding.evidence().size() == 2 && finding.evidence().contains(b)))
-                output.add(new LocationFinding(left.isEmpty() ? Classification.MISSING
-                        : !complete(b) || left.stream().anyMatch(a -> potentiallySameLocation(a, b))
-                        ? Classification.AMBIGUOUS : Classification.ADDITIONAL,
-                        List.of(b), List.of(addressEvidence(b)), null));
+        // Preserve every separate practice reported only by the second source.
+        for (var b : second.keySet()) {
+            // Omit only contacts already represented by a confirmed pair.
+            if (!paired.contains(b)) output.add(unpaired(b, second.get(b), first.keySet()));
         }
+    }
+
+    // Normalize each distinct observation once before comparing candidate locations.
+    private static Map<Contact, List<Location>> contacts(List<Location> sites) {
+        Map<Contact, List<Location>> result = new LinkedHashMap<>();
+        // Group equivalent spellings without collapsing different phones, suites or suppression states.
+        for (Location site : sites.stream().distinct().toList()) {
+            Premise base = premise(site);
+            Contact key = new Contact(base, base.directionalStreet(), normalize("address", site.city()),
+                    normalize("address", site.state()), postal(site), normalize("phone", site.phone()), site.suppressed());
+            result.computeIfAbsent(key, ignored -> new ArrayList<>()).add(site);
+        }
+        return result;
+    }
+
+    // Keep original address spellings alongside the normalized evidence.
+    private static List<Evidence> addresses(List<Location> sites) {
+        return sites.stream().map(ProviderComparisonService::addressEvidence).toList();
+    }
+
+    // Use the same uncertainty rules regardless of which source supplied the contact.
+    private static LocationFinding unpaired(Contact site, List<Location> evidence, Set<Contact> others) {
+        boolean uncertain = !site.complete() || others.stream().anyMatch(site::candidate);
+        Classification rule = others.isEmpty() ? Classification.MISSING
+                : uncertain ? Classification.AMBIGUOUS : Classification.ADDITIONAL;
+        return new LocationFinding(rule, evidence, addresses(evidence), null);
     }
 
     // Accept one trailing suite identifier, preserving leading zeros and internal hyphens.
@@ -334,16 +359,31 @@ public class ProviderComparisonService {
         return new Premise(street, unit, location.suppressed() || incomplete);
     }
 
-    // Require known street, city and state and avoid joining locations with uncertain suites.
-    private static boolean sameLocation(Location a, Location b) {
-        Premise left = premise(a), right = premise(b);
-        return complete(a) && complete(b) && !left.uncertain() && !right.uncertain()
-                && left.directionalStreet().equals(right.directionalStreet()) && supportedDirection(a, b, left, right)
-                && left.unit().equals(right.unit())
-                && normalize("address", a.city()).equals(normalize("address", b.city()))
-                && normalize("address", a.state()).equals(normalize("address", b.state()))
-                && (!StringUtils.hasText(a.postalCode()) || !StringUtils.hasText(b.postalCode())
-                    || postal(a).equals(postal(b)));
+    // Include the phone in source-local deduplication but never in cross-source address matching.
+    private record Contact(Premise base, String street, String city, String state, String zip, String phone,
+            boolean suppressed) {
+        // Require the minimum address components before establishing equivalence.
+        boolean complete() {
+            return !street.isBlank() && city != null && state != null;
+        }
+
+        // Missing or suppressed units leave a same-building match uncertain.
+        boolean candidate(Contact other) {
+            return !street.isBlank() && street.equals(other.street) && Objects.equals(city, other.city)
+                    && Objects.equals(state, other.state) && (base.unit().isEmpty() || other.base.unit().isEmpty()
+                    || base.uncertain() || other.base.uncertain() || base.unit().equals(other.base.unit()));
+        }
+
+        // Preserve postal corroboration requirements for directional abbreviations.
+        boolean matches(Contact other) {
+            // A missing or competing unit prevents a definitive match.
+            if (!complete() || !candidate(other) || base.uncertain() || other.base.uncertain()
+                    || !base.unit().equals(other.base.unit())) return false;
+            // Ordinary matches tolerate an absent ZIP but never a conflicting one.
+            if (base.street().equals(other.base.street())) return zip.isEmpty() || other.zip.isEmpty() || zip.equals(other.zip);
+            boolean standalone = street.matches("[0-9]+ [NSEW] [^ ]+");
+            return zip.equals(other.zip) && zip.matches(standalone ? "[0-9]{9}" : "[0-9]{5}([0-9]{4})?");
+        }
     }
 
     // Compare ZIP+4 with or without its separator while retaining the reported text.
@@ -351,24 +391,6 @@ public class ProviderComparisonService {
         return Objects.toString(location.postalCode(), "").trim().replaceFirst("^([0-9]{5})-([0-9]{4})$", "$1$2");
     }
 
-    // Require a shared ZIP for directional substitutions and ZIP+4 when the direction may be the street name.
-    private static boolean supportedDirection(Location a, Location b, Premise left, Premise right) {
-        // Ordinary matches need no extra corroboration.
-        if (left.street().equals(right.street())) return true;
-        boolean standalone = left.directionalStreet().matches("[0-9]+ [NSEW] [^ ]+");
-        return postal(a).equals(postal(b)) && postal(a).matches(standalone ? "[0-9]{9}" : "[0-9]{5}([0-9]{4})?");
-    }
-
-    // Flag same-building records as uncertain when a suite or another component is unavailable.
-    private static boolean potentiallySameLocation(Location a, Location b) {
-        Premise left = premise(a), right = premise(b);
-        return StringUtils.hasText(a.address1()) && StringUtils.hasText(b.address1())
-                && left.directionalStreet().equals(right.directionalStreet())
-                && Objects.equals(normalize("address", a.city()), normalize("address", b.city()))
-                && Objects.equals(normalize("address", a.state()), normalize("address", b.state()))
-                && (left.unit().isEmpty() || right.unit().isEmpty() || left.uncertain() || right.uncertain()
-                    || left.unit().equals(right.unit()));
-    }
 
     // Normalize only uncontroversial formatting and explicitly recognized specialty labels.
     static String normalize(String field, String value) {
@@ -421,10 +443,6 @@ public class ProviderComparisonService {
     // Attach a practice location's source to its phone evidence.
     static Evidence locationEvidence(Location l, String field) {
         return new Evidence(l.source(), l.simulated(), l.sourceDate(), l.phone(), normalize(field, l.phone()));
-    }
-    // Require enough address components for conservative matching.
-    private static boolean complete(Location l) {
-        return StringUtils.hasText(l.address1()) && StringUtils.hasText(l.city()) && StringUtils.hasText(l.state());
     }
     // Preserve all address components in their original order.
     private static String address(Location l) {

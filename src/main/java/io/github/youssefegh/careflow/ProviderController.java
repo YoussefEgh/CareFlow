@@ -32,7 +32,8 @@ public class ProviderController {
             return providerService.findByNpi(npi).map(ResponseEntity::ok)
                     .orElseGet(() -> ResponseEntity.notFound().build());
         }
-        catch (IllegalStateException ex) {
+        // Reserve gateway errors for failures reported by the registry client.
+        catch (NppesClient.RegistryFailure ex) {
             return ResponseEntity.status(HttpStatus.BAD_GATEWAY).build();
         }
     }
@@ -47,11 +48,13 @@ public class ProviderController {
             return ResponseEntity.badRequest().build();
         }
 
-        // NppesClient reports upstream failures as IllegalStateException.
+        // Publish the upstream limit without changing the existing JSON list.
         try {
-            return ResponseEntity.ok(providerService.search(specialty.trim(), city.trim(), state.trim()));
+            return ResponseEntity.ok().header("X-NPPES-Search-Limit", String.valueOf(NppesClient.SEARCH_LIMIT))
+                    .body(providerService.search(specialty.trim(), city.trim(), state.trim()));
         }
-        catch (IllegalStateException ex) {
+        // Keep registry errors distinct from local processing defects.
+        catch (NppesClient.RegistryFailure ex) {
             return ResponseEntity.status(HttpStatus.BAD_GATEWAY).build();
         }
     }

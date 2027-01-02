@@ -9,6 +9,7 @@ import Icon from '../components/Icon'
 export default function SearchPage() {
   const request = useRef<AbortController | null>(null)
   const [results, setResults] = useState<Provider[] | null>(null)
+  const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -16,6 +17,7 @@ export default function SearchPage() {
   function clear() {
     request.current?.abort()
     setResults(null)
+    setNotice('')
     setError('')
     setBusy(false)
   }
@@ -28,8 +30,13 @@ export default function SearchPage() {
     setBusy(true)
     // Respect cancellation even if the browser has already received the response.
     try {
-      const providers = await searchProviders(query, controller.signal)
-      if (!controller.signal.aborted) setResults(providers)
+      const { providers, limit } = await searchProviders(query, controller.signal)
+      // Avoid implying that a filtered page includes every registry match.
+      if (controller.signal.aborted) return
+      setResults(providers)
+      setNotice('npi' in query ? '' : limit
+        ? 'NPPES returns up to ' + limit + ' records before filtering. More matches may exist.'
+        : 'Results may be incomplete. Narrow your search for more specific matches.')
     } catch (reason) {
       // Keep network problems distinct from a successful empty lookup.
       if (!controller.signal.aborted) {
@@ -49,14 +56,15 @@ export default function SearchPage() {
 
   // Separate the query controls from the live directory results.
   return <main id="search">
-    <h1>Provider search</h1>
+    <h1 tabIndex={-1}>Provider search</h1>
     <p>Find individual providers by specialty and location or by NPI.</p>
     <SearchForm busy={busy} onSearch={search} onClear={clear}/>
     <section aria-labelledby="results">
       <div className="heading"><h2 id="results">Search results</h2>
         <span>Source <strong>NPPES</strong></span>
       </div>
-      <div role="status" className="sr">{error || summary}</div>
+      <div role="status" className="sr">{error || summary} {notice}</div>
+      {notice && <p className="limit">{notice}</p>}
       {/* The initial, empty and failure states each offer a clear next step. */}
       {results?.length ? <>
         <p className="count">{summary}</p>

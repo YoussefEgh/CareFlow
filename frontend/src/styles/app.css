@@ -85,6 +85,7 @@ input:focus { border-color: var(--teal); outline: 3px solid #008b8026 }
 
 /* Align each provider with their own practice details and profile link. */
 .count { margin: -.5rem 0 .8rem }
+.limit { margin: 0 0 1rem; font-size: .95rem }
 ul { padding: 0; list-style: none }
 .provider {
   display: grid; grid-template-columns: 1fr 1.15fr 8rem; gap: 1.5rem;
